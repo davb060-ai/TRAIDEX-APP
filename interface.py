@@ -13,10 +13,10 @@ st.markdown("""
     .stApp { background-color: #0e1117; color: #fafafa; }
     .main-card {
         background-color: #1a1e26;
-        padding: 20px;
-        border-radius: 15px;
+        padding: 15px 20px;
+        border-radius: 12px;
         border: 1px solid #2d333b;
-        margin-bottom: 20px;
+        margin-bottom: 10px;
     }
     .crypto-row {
         display: flex;
@@ -34,21 +34,19 @@ st.markdown("""
         padding: 10px;
         border-radius: 8px;
         margin-bottom: 20px;
+        color: white;
     }
 </style>
 """, unsafe_allow_html=True)
 
 # ==========================================
-# 2. LOGIQUE CONVERSION & DONNÉES
+# 2. LOGIQUE DONNÉES
 # ==========================================
 @st.cache_data(ttl=300)
 def get_exchange_rate():
     try:
-        # Récupère le taux EUR/USD actuel
-        rate = yf.Ticker("EURUSD=X").history(period="1d")['Close'].iloc[-1]
-        return rate
-    except:
-        return 1.08 # Taux de secours si l'API échoue
+        return yf.Ticker("EURUSD=X").history(period="1d")['Close'].iloc[-1]
+    except: return 1.08 
 
 @st.cache_data(ttl=300)
 def get_top_assets(category):
@@ -61,99 +59,84 @@ def get_top_assets(category):
     results = []
     for t in tickers:
         try:
-            tick = yf.Ticker(t)
-            h = tick.history(period="2d")
-            if not h.empty:
-                price = h['Close'].iloc[-1]
-                change = ((price - h['Close'].iloc[0]) / h['Close'].iloc[0]) * 100 if len(h) > 1 else 0
-                results.append({
-                    "n": t.replace("-USD", "").replace(".PA", ""),
-                    "p": price,
-                    "c": f"{'+' if change >= 0 else ''}{change:.2f}%"
-                })
-        except:
-            results.append({"n": t.split('-')[0].split('.')[0], "p": 0, "c": "0.00%"})
+            # On prend 5 jours pour être sûr d'avoir au moins 2 jours de bourse (week-end)
+            h = yf.Ticker(t).history(period="5d")
+            if len(h) >= 2:
+                p_actuel = h['Close'].iloc[-1]
+                p_prec = h['Close'].iloc[-2]
+                c = ((p_actuel - p_prec) / p_prec) * 100
+                results.append({"n": t.replace("-USD","").replace(".PA",""), "p": p_actuel, "c": f"{'+' if c>=0 else ''}{c:.2f}%"})
+        except: continue
     return results
 
 # ==========================================
-# 3. SIDEBAR & DEVISE
+# 3. SIDEBAR
 # ==========================================
 st.sidebar.title("🛠️ Configuration")
+
+# Retour du bandeau d'info
 st.sidebar.markdown('<div class="alert-box">🔔 <b>INFO :</b> Conversion auto activée</div>', unsafe_allow_html=True)
 
-# --- CHOIX DE LA DEVISE ---
 devise_pref = st.sidebar.selectbox("💰 Devise d'affichage :", ["USD ($)", "EUR (€)"])
 symbole = "$" if "USD" in devise_pref else "€"
-taux_eur_usd = get_exchange_rate()
+taux = get_exchange_rate()
 
 categorie = st.sidebar.radio("Marché :", ["Cryptos", "Actions US", "Actions FR"])
 top_10_live = get_top_assets(categorie)
-liste_noms = [item['n'] for item in top_10_live]
-choix_nom = st.sidebar.selectbox("🎯 Actifs :", liste_noms if liste_noms else ["Chargement..."])
+choix_nom = st.sidebar.selectbox("🎯 Actif :", [i['n'] for i in top_10_live])
 
-# Formatage Ticker
-actif_ticker = choix_nom
-if categorie == "Cryptos": actif_ticker += "-USD"
-elif categorie == "Actions FR": actif_ticker += ".PA"
-
+actif_ticker = choix_nom + ("-USD" if categorie == "Cryptos" else ".PA" if categorie == "Actions FR" else "")
 periode = st.sidebar.slider("Période (jours) :", 7, 365, 30)
 
 # ==========================================
-# 4. ZONE PRINCIPALE
+# 4. HEADER & ZONE PRINCIPALE
 # ==========================================
-st.markdown('<div style="text-align: center; margin-top: -50px;"><h1 style="font-size: 60px; font-weight: 900; color: #ff4b4b; margin: 0;">TRADEX</h1></div>', unsafe_allow_html=True)
+st.markdown('<div style="text-align: center; margin-top: -50px;"><h1 style="color: #ff4b4b; font-size: 60px; font-weight: 900; letter-spacing: 5px;">TRADEX</h1></div>', unsafe_allow_html=True)
 
-if choix_nom != "Chargement...":
-    try:
-        data = yf.Ticker(actif_ticker).history(period=f"{periode}d")
-        if not data.empty:
-            
-            # --- LOGIQUE DE CONVERSION ---
-            # Si on veut de l'EURO mais que l'actif est en USD
-            if symbole == "€" and (categorie == "Cryptos" or categorie == "Actions US"):
-                data[['Open', 'High', 'Low', 'Close']] = data[['Open', 'High', 'Low', 'Close']] / taux_eur_usd
-            # Si on veut du USD mais que l'actif est en EURO (Actions FR)
-            elif symbole == "$" and categorie == "Actions FR":
-                data[['Open', 'High', 'Low', 'Close']] = data[['Open', 'High', 'Low', 'Close']] * taux_eur_usd
+try:
+    data = yf.Ticker(actif_ticker).history(period=f"{periode}d")
+    if not data.empty:
+        # Conversion
+        if symbole == "€" and categorie != "Actions FR": data[['Open','High','Low','Close']] /= taux
+        elif symbole == "$" and categorie == "Actions FR": data[['Open','High','Low','Close']] *= taux
 
-            col1, col2 = st.columns([2, 1])
-            with col1:
-                # Titre Nom
-                st.markdown(f"""
-                    <div style="text-align: center; margin-bottom: 15px; border-bottom: 2px solid #ff4b4b;">
-                        <h1 style="color: #ff4b4b; margin: 0; font-size: 50px; font-weight: 900;">{choix_nom}</h1>
-                        <p style="color: #fafafa; opacity: 0.6; font-size: 14px;">{categorie.upper()} | AFFICHAGE EN {symbole}</p>
-                    </div>
-                """, unsafe_allow_html=True)
+        col_left, col_right = st.columns([2, 1])
 
-                # Graphique
-                st.markdown('<div class="main-card">', unsafe_allow_html=True)
-                fig = go.Figure(data=[go.Candlestick(x=data.index, open=data['Open'], high=data['High'], low=data['Low'], close=data['Close'])])
-                fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=400, margin=dict(l=0,r=0,b=0,t=0))
-                st.plotly_chart(fig, use_container_width=True)
-                st.markdown('</div>', unsafe_allow_html=True)
+        with col_left:
+            # Bulle Titre
+            st.markdown(f'<div class="main-card" style="text-align:center;"><h2 style="margin:0; color:#ff4b4b;">{choix_nom}</h2></div>', unsafe_allow_html=True)
+            # Bulle Graphique
+            st.markdown('<div class="main-card">', unsafe_allow_html=True)
+            fig = go.Figure(data=[go.Candlestick(x=data.index, open=data['Open'], high=data['High'], low=data['Low'], close=data['Close'])])
+            fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=400, margin=dict(l=0,r=0,b=0,t=0))
+            st.plotly_chart(fig, use_container_width=True)
+            st.markdown('</div>', unsafe_allow_html=True)
+            # Bulle Historique
+            st.markdown('<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">HISTORIQUE</h3></div>', unsafe_allow_html=True)
+            st.markdown('<div class="main-card">', unsafe_allow_html=True)
+            recent = data[['Open', 'High', 'Low', 'Close']].tail(5).copy()
+            recent.index = pd.to_datetime(recent.index).strftime('%d/%m/%Y')
+            st.table(recent.style.format("{:.2f}"))
+            st.markdown('</div>', unsafe_allow_html=True)
 
-            with col2:
-                # Prix Métrique
-                st.markdown('<div class="main-card">', unsafe_allow_html=True)
-                dernier_prix = data['Close'].iloc[-1]
-                variation = ((dernier_prix - data['Close'].iloc[0]) / data['Close'].iloc[0]) * 100
-                st.metric(label=f"Prix ({symbole})", value=f"{dernier_prix:.2f} {symbole}", delta=f"{variation:.2f} %")
-                st.markdown('</div>', unsafe_allow_html=True)
-
-                # Top 10 avec conversion
-                st.markdown('<div class="main-card">', unsafe_allow_html=True)
-                st.subheader(f"🔥 Top 10 {categorie}")
-                for item in top_10_live:
-                    p_val = float(item['p'])
-                    # Conversion du prix dans la liste
-                    if symbole == "€" and (categorie == "Cryptos" or categorie == "Actions US"): p_val /= taux_eur_usd
-                    elif symbole == "$" and categorie == "Actions FR": p_val *= taux_eur_usd
-                    
-                    style_pct = "price-up" if "+" in item['c'] else "price-down"
-                    st.markdown(f'<div class="crypto-row"><span class="crypto-name">{item["n"]}</span><span>{symbole}{p_val:.2f}</span><span class="{style_pct}">{item["c"]}</span></div>', unsafe_allow_html=True)
-                st.markdown('</div>', unsafe_allow_html=True)
-        else:
-            st.warning("Données indisponibles.")
-    except Exception as e:
-        st.error(f"Erreur : {e}")
+        with col_right:
+            # Bulle Prix
+            st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">PRIX</h3></div>', unsafe_allow_html=True)
+            st.markdown('<div class="main-card">', unsafe_allow_html=True)
+            p_actuel = data['Close'].iloc[-1]
+            # Calcul variation sur la période choisie
+            var = ((p_actuel - data['Close'].iloc[0]) / data['Close'].iloc[0]) * 100
+            st.metric(label="", value=f"{p_actuel:.2f} {symbole}", delta=f"{var:.2f} %")
+            st.markdown('</div>', unsafe_allow_html=True)
+            # Bulle Top 10
+            st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">TOP 10 {categorie.upper()}</h3></div>', unsafe_allow_html=True)
+            st.markdown('<div class="main-card">', unsafe_allow_html=True)
+            for item in top_10_live:
+                v = float(item['p'])
+                if symbole == "€" and categorie != "Actions FR": v /= taux
+                elif symbole == "$" and categorie == "Actions FR": v *= taux
+                style = "price-up" if "+" in item['c'] else "price-down"
+                st.markdown(f'<div class="crypto-row"><span class="crypto-name">{item["n"]}</span><span>{symbole}{v:.2f}</span><span class="{style}">{item["c"]}</span></div>', unsafe_allow_html=True)
+            st.markdown('</div>', unsafe_allow_html=True)
+except Exception as e:
+    st.error(f"Erreur : {e}")

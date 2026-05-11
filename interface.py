@@ -59,7 +59,6 @@ def get_top_assets(category):
     results = []
     for t in tickers:
         try:
-            # On prend 5 jours pour être sûr d'avoir au moins 2 jours de bourse (week-end)
             h = yf.Ticker(t).history(period="5d")
             if len(h) >= 2:
                 p_actuel = h['Close'].iloc[-1]
@@ -74,12 +73,14 @@ def get_top_assets(category):
 # ==========================================
 st.sidebar.title("🛠️ Configuration")
 
-# Retour du bandeau d'info
 st.sidebar.markdown('<div class="alert-box">🔔 <b>INFO :</b> Conversion auto activée</div>', unsafe_allow_html=True)
 
 devise_pref = st.sidebar.selectbox("💰 Devise d'affichage :", ["USD ($)", "EUR (€)"])
 symbole = "$" if "USD" in devise_pref else "€"
 taux = get_exchange_rate()
+
+# --- NOUVEAU : CHOIX DU STYLE DE GRAPHIQUE ---
+style_graph = st.sidebar.radio("📈 Style du graphique :", ["Bougies", "Ligne"])
 
 categorie = st.sidebar.radio("Marché :", ["Cryptos", "Actions US", "Actions FR"])
 top_10_live = get_top_assets(categorie)
@@ -103,14 +104,36 @@ try:
         col_left, col_right = st.columns([2, 1])
 
         with col_left:
-            # Bulle Titre
+            # Bulle Titre Actif
             st.markdown(f'<div class="main-card" style="text-align:center;"><h2 style="margin:0; color:#ff4b4b;">{choix_nom}</h2></div>', unsafe_allow_html=True)
+            
             # Bulle Graphique
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
-            fig = go.Figure(data=[go.Candlestick(x=data.index, open=data['Open'], high=data['High'], low=data['Low'], close=data['Close'])])
-            fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=400, margin=dict(l=0,r=0,b=0,t=0))
+            
+            fig = go.Figure()
+            
+            if style_graph == "Bougies":
+                fig.add_trace(go.Candlestick(
+                    x=data.index, open=data['Open'], high=data['High'], 
+                    low=data['Low'], close=data['Close'], name="Marché"
+                ))
+            else:
+                fig.add_trace(go.Scatter(
+                    x=data.index, y=data['Close'], mode='lines', 
+                    line=dict(color='#ff4b4b', width=3), name="Prix"
+                ))
+                
+            fig.update_layout(
+                template="plotly_dark", 
+                xaxis_rangeslider_visible=False, 
+                height=400, 
+                margin=dict(l=0,r=0,b=0,t=0),
+                paper_bgcolor='rgba(0,0,0,0)',
+                plot_bgcolor='rgba(0,0,0,0)'
+            )
             st.plotly_chart(fig, use_container_width=True)
             st.markdown('</div>', unsafe_allow_html=True)
+
             # Bulle Historique
             st.markdown('<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">HISTORIQUE</h3></div>', unsafe_allow_html=True)
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
@@ -124,10 +147,10 @@ try:
             st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">PRIX</h3></div>', unsafe_allow_html=True)
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
             p_actuel = data['Close'].iloc[-1]
-            # Calcul variation sur la période choisie
             var = ((p_actuel - data['Close'].iloc[0]) / data['Close'].iloc[0]) * 100
             st.metric(label="", value=f"{p_actuel:.2f} {symbole}", delta=f"{var:.2f} %")
             st.markdown('</div>', unsafe_allow_html=True)
+
             # Bulle Top 10
             st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">TOP 10 {categorie.upper()}</h3></div>', unsafe_allow_html=True)
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
@@ -138,5 +161,6 @@ try:
                 style = "price-up" if "+" in item['c'] else "price-down"
                 st.markdown(f'<div class="crypto-row"><span class="crypto-name">{item["n"]}</span><span>{symbole}{v:.2f}</span><span class="{style}">{item["c"]}</span></div>', unsafe_allow_html=True)
             st.markdown('</div>', unsafe_allow_html=True)
+            
 except Exception as e:
     st.error(f"Erreur : {e}")

@@ -69,90 +69,88 @@ def get_top_assets(category):
     return results
 
 # ==========================================
-# 3. SIDEBAR
+# 3. SIDEBAR (VOLETS DÉROULANTS)
 # ==========================================
 st.sidebar.title("🛠️ Configuration")
-
 st.sidebar.markdown('<div class="alert-box">🔔 <b>INFO :</b> Conversion auto activée</div>', unsafe_allow_html=True)
 
-devise_pref = st.sidebar.selectbox("💰 Devise d'affichage :", ["USD ($)", "EUR (€)"])
+devise_pref = st.sidebar.selectbox("💰 Devise :", ["USD ($)", "EUR (€)"])
 symbole = "$" if "USD" in devise_pref else "€"
 taux = get_exchange_rate()
 
-# --- NOUVEAU : CHOIX DU STYLE DE GRAPHIQUE ---
-style_graph = st.sidebar.radio("📈 Style du graphique :", ["Bougies", "Ligne"])
+# CHOIX DU STYLE (Volet déroulant)
+style_graph = st.sidebar.selectbox("📈 Style du graphique :", ["Bougies", "Ligne"])
+
+# CHOIX DE L'UNITÉ (Volet déroulant demandé)
+unite = st.sidebar.selectbox("🕒 Unité de temps :", ["Minute", "Heure", "Jour", "Semaine", "Mois"])
+map_interval = {"Minute":"1m", "Heure":"1h", "Jour":"1d", "Semaine":"1wk", "Mois":"1mo"}
+intervalle = map_interval[unite]
 
 categorie = st.sidebar.radio("Marché :", ["Cryptos", "Actions US", "Actions FR"])
 top_10_live = get_top_assets(categorie)
 choix_nom = st.sidebar.selectbox("🎯 Actif :", [i['n'] for i in top_10_live])
 
 actif_ticker = choix_nom + ("-USD" if categorie == "Cryptos" else ".PA" if categorie == "Actions FR" else "")
-periode = st.sidebar.slider("Période (jours) :", 7, 365, 30)
+
+# Gestion de la période max (Yahoo limite le 1m à 7 jours)
+p_max = 7 if intervalle == "1m" else 3650
+periode = st.sidebar.slider("Période (jours) :", 1, p_max, 30 if intervalle != "1m" else 1)
 
 # ==========================================
-# 4. HEADER & ZONE PRINCIPALE
+# 4. HEADER & ZONE PRINCIPALE (BULLES SÉPARÉES)
 # ==========================================
 st.markdown('<div style="text-align: center; margin-top: -50px;"><h1 style="color: #ff4b4b; font-size: 60px; font-weight: 900; letter-spacing: 5px;">TRADEX</h1></div>', unsafe_allow_html=True)
 
 try:
-    data = yf.Ticker(actif_ticker).history(period=f"{periode}d")
+    data = yf.Ticker(actif_ticker).history(period=f"{periode}d", interval=intervalle)
+    
     if not data.empty:
-        # Conversion
         if symbole == "€" and categorie != "Actions FR": data[['Open','High','Low','Close']] /= taux
         elif symbole == "$" and categorie == "Actions FR": data[['Open','High','Low','Close']] *= taux
 
         col_left, col_right = st.columns([2, 1])
 
         with col_left:
-            # Bulle Titre Actif
-            st.markdown(f'<div class="main-card" style="text-align:center;"><h2 style="margin:0; color:#ff4b4b;">{choix_nom}</h2></div>', unsafe_allow_html=True)
+            # BULLE TITRE ACTIF
+            st.markdown(f'<div class="main-card" style="text-align:center;"><h2 style="margin:0; color:#ff4b4b;">{choix_nom} <small style="font-size:12px; color:white;">({unite})</small></h2></div>', unsafe_allow_html=True)
             
-            # Bulle Graphique
+            # BULLE GRAPHIQUE
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
-            
             fig = go.Figure()
-            
             if style_graph == "Bougies":
-                fig.add_trace(go.Candlestick(
-                    x=data.index, open=data['Open'], high=data['High'], 
-                    low=data['Low'], close=data['Close'], name="Marché"
-                ))
+                fig.add_trace(go.Candlestick(x=data.index, open=data['Open'], high=data['High'], low=data['Low'], close=data['Close'], name="Market"))
             else:
-                fig.add_trace(go.Scatter(
-                    x=data.index, y=data['Close'], mode='lines', 
-                    line=dict(color='#ff4b4b', width=3), name="Prix"
-                ))
-                
-            fig.update_layout(
-                template="plotly_dark", 
-                xaxis_rangeslider_visible=False, 
-                height=400, 
-                margin=dict(l=0,r=0,b=0,t=0),
-                paper_bgcolor='rgba(0,0,0,0)',
-                plot_bgcolor='rgba(0,0,0,0)'
-            )
+                fig.add_trace(go.Scatter(x=data.index, y=data['Close'], mode='lines', line=dict(color='#ff4b4b', width=2)))
+            
+            fig.update_layout(template="plotly_dark", xaxis_rangeslider_visible=False, height=400, margin=dict(l=0,r=0,b=0,t=0), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
             st.plotly_chart(fig, use_container_width=True)
             st.markdown('</div>', unsafe_allow_html=True)
 
-            # Bulle Historique
+            # BULLE TITRE HISTORIQUE
             st.markdown('<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">HISTORIQUE</h3></div>', unsafe_allow_html=True)
+            
+            # BULLE TABLEAU
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
-            recent = data[['Open', 'High', 'Low', 'Close']].tail(5).copy()
-            recent.index = pd.to_datetime(recent.index).strftime('%d/%m/%Y')
+            recent = data[['Open', 'High', 'Low', 'Close']].tail(5).sort_index(ascending=False)
+            recent.index = recent.index.strftime('%d/%m %H:%M') if intervalle in ["1m","1h"] else recent.index.strftime('%d/%m/%Y')
             st.table(recent.style.format("{:.2f}"))
             st.markdown('</div>', unsafe_allow_html=True)
 
         with col_right:
-            # Bulle Prix
+            # BULLE TITRE PRIX
             st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">PRIX</h3></div>', unsafe_allow_html=True)
+            
+            # BULLE VALEUR PRIX
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
             p_actuel = data['Close'].iloc[-1]
             var = ((p_actuel - data['Close'].iloc[0]) / data['Close'].iloc[0]) * 100
             st.metric(label="", value=f"{p_actuel:.2f} {symbole}", delta=f"{var:.2f} %")
             st.markdown('</div>', unsafe_allow_html=True)
 
-            # Bulle Top 10
-            st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">TOP 10 {categorie.upper()}</h3></div>', unsafe_allow_html=True)
+            # BULLE TITRE TOP 10
+            st.markdown(f'<div class="main-card" style="text-align:center;"><h3 style="margin:0; color:#ff4b4b;">TOP 10</h3></div>', unsafe_allow_html=True)
+            
+            # BULLE LISTE TOP 10
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
             for item in top_10_live:
                 v = float(item['p'])
